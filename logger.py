@@ -39,3 +39,4 @@ def setup_logger(app_name: str, log_dir: str = 'logs'):
 
 
 pipeline_logger = setup_logger("pipeline")
+loggerUtils = setup_logger("utilities")

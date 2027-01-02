@@ -1,21 +1,41 @@
 import json
 from pydantic import BaseModel
 from abc import ABC, abstractmethod
+from functools import lru_cache
 from typing import Iterable, Optional, TypedDict, Union
 
 from openai import AsyncOpenAI, OpenAI
 from openai.types.chat.chat_completion import ChatCompletion
 
-from config import OPENAI_API_KEY
-from constants import DEFAULT_OPENAI_SEED_VALUE, GPT_Model
 from logger import loggerUtils as logger
+from src.config import settings
+from src.constants import DEFAULT_OPENAI_SEED_VALUE, GPT_Model
 
-OPENAI_CLIENT = OpenAI(api_key=OPENAI_API_KEY)
-ASYNC_OPENAI_CLIENT = AsyncOpenAI(api_key=OPENAI_API_KEY)
+
+def _client_kwargs() -> dict:
+    api_key = settings.OPENAI_API_KEY
+    return {
+        "api_key": api_key.get_secret_value() if api_key else None,
+        "timeout": settings.LLM_TIMEOUT_SECONDS,
+        "max_retries": settings.LLM_MAX_RETRIES,
+    }
+
+
+@lru_cache(maxsize=1)
+def get_openai_client() -> OpenAI:
+    """Returns the shared OpenAI client, created on first use so that importing
+    this module does not require an API key."""
+    return OpenAI(**_client_kwargs())
+
+
+@lru_cache(maxsize=1)
+def get_async_openai_client() -> AsyncOpenAI:
+    """Returns the shared async OpenAI client, created on first use."""
+    return AsyncOpenAI(**_client_kwargs())
 
 
 class AIGeneratorResponse(TypedDict):
-    response: Union[str | dict | BaseModel]
+    response: Union[str, dict, BaseModel]
     model: str
     input_tokens: int
     output_tokens: int
@@ -166,7 +186,7 @@ class OpenAIVisionTextGenerator(VisionTextGenerator):
 
         payload = self._create_payload()
 
-        return OPENAI_CLIENT.chat.completions.create(**payload)
+        return get_openai_client().chat.completions.create(**payload)
 
     def _parse_response_content(
         self,
@@ -231,7 +251,7 @@ class OpenAIVisionTextGenerator(VisionTextGenerator):
 
         payload = self._create_payload()
 
-        return await ASYNC_OPENAI_CLIENT.chat.completions.create(**payload)
+        return await get_async_openai_client().chat.completions.create(**payload)
 
     def _create_payload(self) -> dict:
         payload = dict()
@@ -327,7 +347,7 @@ class OpenAI_Text_Config(BaseGeneratorConfig):
                 - temperature (float): Controls randomness in responses
                 - seed (int): Seed for reproducible responses
         """
-        self.model: str = kwargs.get("model", GPT_Model.GPT_40_MINI.value)
+        self.model: str = kwargs.get("model", GPT_Model.GPT_4O_MINI.value)
         self.max_tokens: Optional[int] = kwargs.get("max_tokens", None)
         self.temperature = kwargs.get("temperature", 0.3)
         self.seed = kwargs.get("seed", DEFAULT_OPENAI_SEED_VALUE)
@@ -437,10 +457,10 @@ class OpenAITextGenerator(BaseGenerator):
         # Use beta for custom response format since it's not supported in
         # stable
         if self.response_format is not None:
-            return OPENAI_CLIENT.beta.chat.completions.parse(**payload)
+            return get_openai_client().beta.chat.completions.parse(**payload)
 
         else:
-            return OPENAI_CLIENT.chat.completions.create(**payload)
+            return get_openai_client().chat.completions.create(**payload)
 
     def _parse_response_content(
         self,
@@ -556,10 +576,10 @@ class OpenAITextGenerator(BaseGenerator):
         # Use beta for custom response format since it's not supported in
         # stable
         if self.response_format is not None:
-            return await ASYNC_OPENAI_CLIENT.beta.chat.completions.parse(**payload)
+            return await get_async_openai_client().beta.chat.completions.parse(**payload)
 
         else:
-            return await ASYNC_OPENAI_CLIENT.chat.completions.create(**payload)
+            return await get_async_openai_client().chat.completions.create(**payload)
 
     def _create_payload(self) -> dict:
         """
