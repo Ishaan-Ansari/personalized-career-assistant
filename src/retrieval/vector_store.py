@@ -188,6 +188,19 @@ class VectorStore:
         with _chroma_errors("count"):
             return int(self._collection.count())
 
+    def delete_collection(self) -> None:
+        """Deletes the whole collection with every chunk in it.
+
+        The store cannot be used afterwards; create a new ``VectorStore`` to start again. Use this
+        to reset the index, for example after switching the embedding model.
+
+        Raises:
+            VectorStoreError: If the collection does not exist or Chroma rejects the request.
+        """
+        with _chroma_errors("collection delete"):
+            self._client.delete_collection(self.collection_name)
+        log_event(logger, logging.INFO, "vector_store.deleted", collection=self.collection_name)
+
     def _remove_stale(self, records: dict[str, tuple[Chunk, Sequence[float]]]) -> int:
         current: dict[str, set[str]] = defaultdict(set)
         for chunk_id, (chunk, _) in records.items():
@@ -272,8 +285,8 @@ def _explain(exc: Exception) -> str:
     message = str(exc) or type(exc).__name__
     if "dimension" in message.lower():
         message += (
-            " (the collection was built with a different embedding model; "
-            "re-ingest into a new collection, or delete this one)"
+            " (the collection was built with a different embedding model; re-ingest into a "
+            "new collection, or call delete_collection() on this one to start over)"
         )
     return message
 

@@ -99,6 +99,17 @@ def test_filters_combine_keys_and_accept_lists(store, filters, expected):
     assert {hit.text for hit in hits} == expected
 
 
+def test_deleting_the_collection_removes_its_chunks_and_cannot_be_repeated(store):
+    store.add_documents([chunk("a", 0)], [[1.0, 0.0, 0.0]])
+
+    store.delete_collection()
+    with pytest.raises(VectorStoreError, match="collection delete failed"):
+        store.delete_collection()
+
+    reopened = VectorStore(collection_name=store.collection_name, client=store._client)
+    assert reopened.count() == 0
+
+
 def test_a_vector_of_the_wrong_size_points_at_the_embedding_model(store):
     store.add_documents([chunk("a", 0)], [[1.0, 0.0, 0.0]])
 

@@ -5,7 +5,7 @@ import re
 import uuid
 
 import pytest
-from chromadb.errors import InvalidArgumentError
+from chromadb.errors import InvalidArgumentError, NotFoundError
 
 from src.retrieval.vector_store import VectorStore
 
@@ -112,6 +112,11 @@ class FakeChromaClient:
 
     def get_max_batch_size(self):
         return self.max_batch_size
+
+    def delete_collection(self, name):
+        if name not in self.collections:
+            raise NotFoundError(f"Collection [{name}] does not exist")
+        del self.collections[name]
 
     def get_or_create_collection(self, name, configuration=None, embedding_function=None):
         if name not in self.collections:
