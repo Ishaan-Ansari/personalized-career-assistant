@@ -5,9 +5,12 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
+    "chromadb-client==1.5.9",
     "openai>=2.48.0",
     "pydantic>=2.13.5",
     "pydantic-settings>=2.11.0",
+    "pypdf>=6.21.4",
+    "python-docx>=1.2.0",
 ]
 
 [dependency-groups]
@@ -18,3 +21,7 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+filterwarnings = [
+    # Chroma labels collections created with embedding_function=None (we supply our own vectors) as legacy.
+    "ignore:legacy embedding function config:DeprecationWarning",
+]

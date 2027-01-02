@@ -1,6 +1,8 @@
+import json
 import logging
 import os
 from logging.handlers import RotatingFileHandler
+from typing import Any
 
 def setup_logger(app_name: str, log_dir: str = 'logs'):
     """Sets up logger for the app"""
@@ -36,6 +38,25 @@ def setup_logger(app_name: str, log_dir: str = 'logs'):
     logger.addHandler(console_handler)
 
     return logger
+
+
+def log_event(logger: logging.Logger, level: int, event: str, **fields: Any) -> None:
+    """Emits a logfmt-style line (``event=name key=value ...``), skipping fields that are None."""
+    if not logger.isEnabledFor(level):
+        return
+    pairs = [f"{key}={_format_value(value)}" for key, value in fields.items() if value is not None]
+    logger.log(level, "%s", " ".join([f"event={event}", *pairs]))
+
+
+def _format_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        return f"{value:g}"
+    text = str(value)
+    if not text or any(char.isspace() or char in '"=' for char in text):
+        return json.dumps(text)
+    return text
 
 
 pipeline_logger = setup_logger("pipeline")

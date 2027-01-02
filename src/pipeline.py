@@ -30,7 +30,8 @@ class IngestionPipeline:
         self.embedder = embedder
         self.vector_store = vector_store
 
-    def from_default(cls)-> IngestionPipeline:
+    @classmethod
+    def from_default(cls) -> IngestionPipeline:
         """Creates an IngestionPipeline with default components."""
         return cls(
             loader=DocumentLoader(),
@@ -45,16 +46,15 @@ class IngestionPipeline:
             ),
         )
 
-    @classmethod
     def run(self, source_path: str | Path, doc_type: str = "pdf") -> int:
         """Runs the ingestion pipeline: load, chunk, embed, and index documents.
 
         Args:
-            source_path (str | Path): Path to the source documents.
-            doc_type (str): Type of documents to load (default is "pdf").
+            source_path (str | Path): Path to a document or a folder of documents.
+            doc_type (str): Label stored as ``doc_type`` metadata on every document.
 
         Returns:
-            int: Number of documents processed.
+            int: Number of chunks indexed.
         """
         path = Path(source_path)
         logger.info(f"Starting ingestion pipeline for {doc_type} documents in {path}")
@@ -74,6 +74,15 @@ class IngestionPipeline:
 
         return len(chunks)
 
+@dataclass(frozen=True)
+class PipelineResponse:
+    """An answer together with the retrieved chunks it was based on."""
+
+    answer: str
+    sources: list[dict[str, Any]]
+    query: str
+
+
 class CareerAssistantPipeline:
     """Orchestrates retrieval and generation for career assistance."""
 
@@ -90,8 +99,8 @@ class CareerAssistantPipeline:
         """Creates a CareerAssistantPipeline with default components."""
         embedder = EmbeddingClient(model_name=settings.EMBEDDING_MODEL)
         vector_store = VectorStore(
-            url=settings.VECTOR_DB_URL,
-            collection_name=settings.COLLECTION_NAME,
+            url=settings.VECTOR_STORE_URL,
+            collection_name=settings.VECTOR_STORE_COLLECTION,
         )
         retriever = Retriever(
             embedder=embedder,
@@ -99,7 +108,7 @@ class CareerAssistantPipeline:
             default_top_k=settings.TOP_K,
         )
         llm = LLMClient(model_name=settings.LLM_MODEL)
-        return cls(retriever=retriever, llm=llm)
+        return cls(retriever=retriever, llm_client=llm)
 
     def ask(
             self,
@@ -122,7 +131,7 @@ class CareerAssistantPipeline:
             user_prompt = build_rag_prompt(query=cleaned_query, context=context_block)
 
             logger.info("Generating response with %d retrieved chunk(s)", len(retrieved_chunks))
-            answer = self.llm.generate(
+            answer = self.llm_client.generate(
                 system_prompt=SYSTEM_PROMPT,
                 user_prompt=user_prompt,
             )

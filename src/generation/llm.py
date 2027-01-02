@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from dataclasses import dataclass
@@ -10,10 +9,11 @@ from typing import Any
 
 import openai
 
-from logger import pipeline_logger
+from logger import log_event, pipeline_logger
 from src.config import settings
 from src.constants import GPT_Model
 from utilities.ai_generator import OpenAI_Text_Config, OpenAITextGenerator
+from utilities.openai_errors import describe_openai_error
 
 __all__ = [
     "LLMClient",
@@ -27,13 +27,6 @@ __all__ = [
 logger = pipeline_logger.getChild("llm")
 
 _MAX_TEMPERATURE = 2.0
-_RETRYABLE_STATUS_CODES = frozenset({408, 409, 429})
-_STATUS_HINTS = {
-    401: "check OPENAI_API_KEY",
-    403: "check the permissions of OPENAI_API_KEY",
-    404: "check LLM_MODEL",
-    429: "rate limit or quota exceeded",
-}
 
 
 class LLMError(RuntimeError):
@@ -283,29 +276,15 @@ def _to_response(completion: Any, config: OpenAI_Text_Config, latency_ms: float)
 
 
 def _to_request_error(exc: openai.OpenAIError) -> LLMRequestError:
-    if isinstance(exc, openai.APITimeoutError):
-        return LLMRequestError("The LLM request timed out.", retryable=True)
-    if isinstance(exc, openai.APIConnectionError):
-        return LLMRequestError("Could not connect to the LLM provider.", retryable=True)
-    if isinstance(exc, openai.APIStatusError):
-        status = exc.status_code
-        hint = _STATUS_HINTS.get(status)
-        if getattr(exc, "code", None) == "context_length_exceeded":
-            hint = "the prompt exceeds the model's context window; retrieve fewer or shorter chunks"
-        hint_text = f" ({hint})" if hint else ""
-        return LLMRequestError(
-            f"The LLM provider returned HTTP {status}{hint_text}: {_provider_message(exc)}",
-            status_code=status,
-            retryable=status in _RETRYABLE_STATUS_CODES or status >= 500,
-        )
-    return LLMRequestError(f"The LLM request failed: {exc}")
-
-
-def _provider_message(exc: openai.APIStatusError) -> str:
-    body = exc.body
-    if isinstance(body, dict) and body.get("message"):
-        return str(body["message"])
-    return exc.message
+    failure = describe_openai_error(
+        exc,
+        subject="LLM",
+        model_setting="LLM_MODEL",
+        too_long_hint="the prompt exceeds the model's context window; retrieve fewer or shorter chunks",
+    )
+    return LLMRequestError(
+        failure.message, status_code=failure.status_code, retryable=failure.retryable
+    )
 
 
 def _elapsed_ms(started: float) -> float:
@@ -313,19 +292,4 @@ def _elapsed_ms(started: float) -> float:
 
 
 def _log(level: int, event: str, **fields: Any) -> None:
-    """Emits a logfmt-style event line, skipping fields whose value is None."""
-    if not logger.isEnabledFor(level):
-        return
-    pairs = [f"{key}={_format_value(value)}" for key, value in fields.items() if value is not None]
-    logger.log(level, "%s", " ".join([f"event={event}", *pairs]))
-
-
-def _format_value(value: Any) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float):
-        return f"{value:g}"
-    text = str(value)
-    if not text or any(char.isspace() or char in '"=' for char in text):
-        return json.dumps(text)
-    return text
+    log_event(logger, level, event, **fields)
